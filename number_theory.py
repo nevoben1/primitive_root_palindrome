@@ -3,13 +3,15 @@
 Key formula used (order of a power of a generator):
     If g is a primitive root mod p, then ord(g) = phi(p) = p - 1, and for any k
         ord(g^k) = phi(p) / gcd(k, phi(p))
-    So for g = 2 we get the order of 2^k (mod p) without brute force.
+    So we get the order of g^k (mod p) without brute force.
 """
 
 from __future__ import annotations  # allow list[int] / int | None on Python 3.7+
 
 from dataclasses import dataclass, field
 from math import gcd
+
+DEFAULT_G = 2
 
 
 def is_prime(n: int) -> bool:
@@ -80,7 +82,7 @@ def is_palindrome(seq) -> bool:
 class Row:
     k: int
     gcd: int
-    power: int          # 2^k mod p
+    power: int          # g^k mod p
     order: int          # phi / gcd(k, phi)
     order_check: int | None = None  # brute-force order, if verified
 
@@ -89,9 +91,10 @@ class Row:
 class Analysis:
     p: int
     prime: bool
+    g: int = DEFAULT_G
     phi: int | None = None
-    ord_two: int | None = None
-    two_is_root: bool = False
+    ord_g: int | None = None    # ord(g) mod p; None if g = 0 (mod p)
+    is_root: bool = False       # g is a primitive root mod p
     rows: list[Row] = field(default_factory=list)
     order_string: str = ""      # orders joined with separator
     digit_string: str = ""      # orders concatenated, no separator
@@ -104,27 +107,27 @@ class Analysis:
         return [r.order for r in self.rows]
 
 
-def analyze(p: int, include_phi: bool = False, verify_limit: int = 20000,
-            separator: str = ",") -> Analysis:
-    """Full pipeline for one number p.
+def analyze(p: int, g: int = DEFAULT_G, include_phi: bool = False,
+            verify_limit: int = 20000, separator: str = ",") -> Analysis:
+    """Full pipeline for one number p and base g.
 
     1. Skip if p is not prime.
-    2. Check whether 2 is a primitive root mod p.
+    2. Check whether g is a primitive root mod p.
     3. For k = 1 .. phi(p)-1 (or .. phi(p) if include_phi) with gcd(k, phi) != 1,
-       compute ord(2^k) = phi / gcd(k, phi).
+       compute ord(g^k) = phi / gcd(k, phi).
     4. Build the order string (ascending k) and test it for palindrome.
     """
     if not is_prime(p):
-        return Analysis(p=p, prime=False)
-
-    res = Analysis(p=p, prime=True, phi=p - 1)
-    if p == 2:  # 2 = 0 mod 2, not invertible -> never a primitive root
-        return res
+        return Analysis(p=p, prime=False, g=g)
 
     phi = p - 1
-    res.ord_two = order_mod_prime(2, p)
-    res.two_is_root = res.ord_two == phi
-    if not res.two_is_root:
+    res = Analysis(p=p, prime=True, g=g, phi=phi)
+    if g % p == 0:  # g not invertible mod p -> never a primitive root
+        return res
+
+    res.ord_g = order_mod_prime(g, p)
+    res.is_root = res.ord_g == phi
+    if not res.is_root:
         return res
 
     verify = p <= verify_limit
@@ -134,7 +137,7 @@ def analyze(p: int, include_phi: bool = False, verify_limit: int = 20000,
         d = gcd(k, phi)
         if d == 1:
             continue
-        power = pow(2, k, p)
+        power = pow(g, k, p)
         row = Row(k=k, gcd=d, power=power, order=phi // d)
         if verify:
             row.order_check = order_brute_force(power, p)
@@ -148,6 +151,10 @@ def analyze(p: int, include_phi: bool = False, verify_limit: int = 20000,
     return res
 
 
+def primes_with_root(g: int, limit: int) -> list[int]:
+    """Primes p <= limit for which g is a primitive root (handy suggestions)."""
+    return [p for p in range(2, limit + 1) if is_prime(p) and is_primitive_root(g, p)]
+
+
 def primes_with_root_two(limit: int) -> list[int]:
-    """Primes p <= limit for which 2 is a primitive root (handy suggestions)."""
-    return [p for p in range(3, limit + 1) if is_prime(p) and is_primitive_root(2, p)]
+    return primes_with_root(2, limit)

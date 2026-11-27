@@ -1,14 +1,15 @@
-# 2 as a Primitive Root — Order Palindrome Checker
+# Primitive Root — Order Palindrome Checker
 
-A desktop app (Python + Tkinter) that checks, for a prime `p`:
+A desktop app (Python + Tkinter) that checks, for a prime `p` and a base `g`
+(default `2`, set in the app header):
 
-1. whether `2` is a primitive root mod `p` (non-primes are skipped);
-2. for every `k` with `1 ≤ k < φ(p)` and `gcd(k, φ(p)) ≠ 1`, the order of `2^k`, using
-   `ord(2^k) = φ(p) / gcd(k, φ(p))` (and optionally a brute-force check);
+1. whether `g` is a primitive root mod `p` (non-primes are skipped);
+2. for every `k` with `1 ≤ k < φ(p)` and `gcd(k, φ(p)) ≠ 1`, the order of `g^k`, using
+   `ord(g^k) = φ(p) / gcd(k, φ(p))` (and optionally a brute-force check);
 3. whether the resulting order string, in increasing `k`, is a palindrome.
 
 See [PROOF.md](PROOF.md) for a proof that the order sequence is always a palindrome
-with a single `2` in the middle.
+with a single `2` in the middle (for any primitive root `g`).
 
 ## Requirements
 
@@ -24,7 +25,7 @@ python app.py
 - **Single number** tab: check one `p` in detail: status cards, the order string,
   and a table of `k`, `gcd`, `2^k mod p` and the order.
 - **Range** tab: check every number from A to B in a row. Filter the results
-  (2 is / is not a primitive root, palindrome, non-primes, …), click a row for its
+  (g is / is not a primitive root, palindrome, non-primes, …), click a row for its
   detailed report, view the full report, or save it as `.txt` or `.csv`.
 
 ## Tests

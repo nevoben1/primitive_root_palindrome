@@ -1,4 +1,4 @@
-"""Tkinter GUI: is 2 a primitive root mod p, and is the order string a palindrome?
+"""Tkinter GUI: is g a primitive root mod p (g chosen by the user, default 2), and is the order string a palindrome?
 
 Tabs:
   * Single number - check one p in detail.
@@ -10,7 +10,7 @@ Run:  python app.py
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from number_theory import analyze, primes_with_root_two
+from number_theory import DEFAULT_G, analyze, primes_with_root
 from report import (DEFAULT_FILTER, FILTERS, apply_filter, build_report, describe, status,
                     summary, write_csv, yn)
 
@@ -19,7 +19,7 @@ MAX_TABLE_ROWS = 5000
 MAX_P = 10_000_000
 MAX_SPAN = 100_000
 BATCH_VERIFY_LIMIT = 3000   # brute-force check only for small p in range mode
-FORMULA = "Formula: if 2 is a primitive root mod p, then ord(2^k) = φ(p) / gcd(k, φ(p)),  φ(p) = p − 1."
+FORMULA = "Formula: if g is a primitive root mod p, then ord(g^k) = φ(p) / gcd(k, φ(p)),  φ(p) = p − 1."
 
 
 def parse_int(raw: str, name: str) -> int:
@@ -30,9 +30,11 @@ def parse_int(raw: str, name: str) -> int:
 
 
 class SingleTab(ttk.Frame):
-    def __init__(self, master):
+    def __init__(self, master, get_g):
         super().__init__(master, padding=12)
+        self.get_g = get_g
         self._build()
+        self.refresh_g(DEFAULT_G)
 
     def _build(self):
         bar = ttk.Frame(self)
@@ -48,14 +50,13 @@ class SingleTab(ttk.Frame):
                         command=self.run).pack(side="left", padx=12)
         ttk.Button(bar, text="Clear", command=self.clear).pack(side="right")
 
-        sugg = ", ".join(map(str, primes_with_root_two(110)))
-        ttk.Label(self, text=f"Try primes where 2 is a primitive root: {sugg}",
-                  style="Sub.TLabel").pack(anchor="w", pady=(6, 10))
+        self.lbl_sugg = ttk.Label(self, text="", style="Sub.TLabel", wraplength=850)
+        self.lbl_sugg.pack(anchor="w", pady=(6, 10))
 
         cards = ttk.Frame(self)
         cards.pack(fill="x")
         self.card_prime = self._card(cards, "Is p prime?")
-        self.card_root = self._card(cards, "Is 2 a primitive root?")
+        self.card_root = self._card(cards, "Is g a primitive root?")
         self.card_pal = self._card(cards, "Order string palindrome?")
 
         self.msg = ttk.Label(self, text="", wraplength=850, justify="left")
@@ -70,7 +71,7 @@ class SingleTab(ttk.Frame):
         tf = ttk.LabelFrame(self, text="Details: k with gcd(k, φ(p)) ≠ 1", style="Card.TLabelframe", padding=6)
         tf.pack(fill="both", expand=True, pady=(8, 0))
         cols = ("k", "gcd", "power", "order", "check")
-        heads = ("k", "gcd(k, φ)", "2^k mod p", "ord(2^k) = φ/gcd", "brute-force check")
+        heads = ("k", "gcd(k, φ)", "g^k mod p", "ord(g^k) = φ/gcd", "brute-force check")
         self.tree = ttk.Treeview(tf, columns=cols, show="headings")
         for c, h in zip(cols, heads):
             self.tree.heading(c, text=h)
@@ -87,7 +88,16 @@ class SingleTab(ttk.Frame):
         f.pack(side="left", fill="x", expand=True, padx=(0, 8))
         lbl = tk.Label(f, text="—", font=("Segoe UI", 14, "bold"), fg=GREY)
         lbl.pack()
+        lbl.frame = f
         return lbl
+
+    def refresh_g(self, g):
+        """Update labels that mention g."""
+        sugg = ", ".join(map(str, primes_with_root(g, 150))) or "none up to 150"
+        self.lbl_sugg.configure(text=f"Try primes where {g} is a primitive root: {sugg}")
+        self.card_root.frame.configure(text=f"Is {g} a primitive root?")
+        self.tree.heading("power", text=f"{g}^k mod p")
+        self.tree.heading("order", text=f"ord({g}^k) = φ/gcd")
 
     @staticmethod
     def _set(card, value):
@@ -111,6 +121,9 @@ class SingleTab(ttk.Frame):
 
     def run(self):
         self.clear()
+        g = self.get_g()
+        if g is None:
+            return
         try:
             p = parse_int(self.var_p.get(), "p")
         except ValueError as e:
@@ -121,18 +134,18 @@ class SingleTab(ttk.Frame):
                                foreground=RED)
             return
 
-        res = analyze(p, include_phi=self.var_incl.get())
+        res = analyze(p, g=g, include_phi=self.var_incl.get())
         self._set(self.card_prime, res.prime)
 
         if not res.prime:
             self.msg.configure(text=f"{p} is not prime — skipped (we only check primes).", foreground=RED)
             return
 
-        self._set(self.card_root, res.two_is_root)
-        if not res.two_is_root:
-            why = ("2 ≡ 0 (mod 2), so it is not invertible." if p == 2
-                   else f"ord(2) mod {p} = {res.ord_two}, but φ({p}) = {res.phi}.")
-            self.msg.configure(text=f"2 is NOT a primitive root mod {p}. {why}", foreground=RED)
+        self._set(self.card_root, res.is_root)
+        if not res.is_root:
+            why = (f"{g} ≡ 0 (mod {p}), so it is not invertible." if res.ord_g is None
+                   else f"ord({g}) mod {p} = {res.ord_g}, but φ({p}) = {res.phi}.")
+            self.msg.configure(text=f"{g} is NOT a primitive root mod {p}. {why}", foreground=RED)
             return
 
         self._set(self.card_pal, res.sequence_palindrome)
@@ -160,8 +173,10 @@ class RangeTab(ttk.Frame):
 
     CHUNK = 25  # numbers analysed per UI tick (keeps window responsive)
 
-    def __init__(self, master):
+    def __init__(self, master, get_g):
         super().__init__(master, padding=12)
+        self.get_g = get_g
+        self.used_g = DEFAULT_G
         self.results = []
         self.by_iid = {}
         self._job = None
@@ -224,7 +239,7 @@ class RangeTab(ttk.Frame):
         tf = ttk.LabelFrame(pane, text="Results (click a row for its detailed report)",
                             style="Card.TLabelframe", padding=6)
         cols = ("p", "prime", "root", "phi", "count", "seq", "digit", "status")
-        heads = ("p", "prime?", "2 prim. root?", "φ(p)", "# k (gcd≠1)",
+        heads = ("p", "prime?", "g prim. root?", "φ(p)", "# k (gcd≠1)",
                  "sequence palindrome", "digit palindrome", "status")
         widths = (70, 60, 100, 70, 90, 130, 110, 160)
         self.tree = ttk.Treeview(tf, columns=cols, show="headings", height=8)
@@ -251,6 +266,9 @@ class RangeTab(ttk.Frame):
 
     # ----- run loop -----
     def start(self):
+        g = self.get_g()
+        if g is None:
+            return
         try:
             a = parse_int(self.var_from.get(), "From")
             b = parse_int(self.var_to.get(), "To")
@@ -269,6 +287,8 @@ class RangeTab(ttk.Frame):
             return
 
         self.start_n, self.end_n = a, b
+        self.used_g = g
+        self.tree.heading("root", text=f"{g} prim. root?")
         self.used_incl = self.var_incl.get()
         self.used_verify = BATCH_VERIFY_LIMIT if self.var_verify.get() else 0
         self.results = []
@@ -287,7 +307,7 @@ class RangeTab(ttk.Frame):
     def _tick(self):
         stop_at = min(self.next_n + self.CHUNK, self.end_n + 1)
         for n in range(self.next_n, stop_at):
-            res = analyze(n, include_phi=self.used_incl, verify_limit=self.used_verify)
+            res = analyze(n, g=self.used_g, include_phi=self.used_incl, verify_limit=self.used_verify)
             self.results.append(res)
             self._insert(res)
         self.next_n = stop_at
@@ -324,11 +344,11 @@ class RangeTab(ttk.Frame):
             return
         if not res.prime:
             tag = "muted"
-        elif not res.two_is_root:
+        elif not res.is_root:
             tag = "muted"
         else:
             tag = "good" if res.sequence_palindrome else "bad"
-        root = res.two_is_root
+        root = res.is_root
         vals = (res.p, yn(res.prime), yn(root) if res.prime else "—", res.phi or "—",
                 len(res.rows) if root else "—",
                 yn(res.sequence_palindrome) if root else "—",
@@ -338,7 +358,8 @@ class RangeTab(ttk.Frame):
         self.by_iid[iid] = res
 
     def _update_shown(self):
-        self.lbl_shown.configure(text=f"showing {len(self.by_iid):,} of {len(self.results):,} checked")
+        self.lbl_shown.configure(
+            text=f"g = {self.used_g}  •  showing {len(self.by_iid):,} of {len(self.results):,} checked")
 
     def _refill(self):
         self.tree.delete(*self.tree.get_children())
@@ -362,11 +383,12 @@ class RangeTab(ttk.Frame):
     # ----- report -----
     def _report_text(self):
         return build_report(self.results, self.start_n, self.end_n,
-                            include_phi=self.used_incl, filter_name=self.var_filter.get())
+                            include_phi=self.used_incl, filter_name=self.var_filter.get(),
+                            g=self.used_g)
 
     def view_full(self):
         win = tk.Toplevel(self)
-        win.title(f"Full report {self.start_n} .. {self.end_n}")
+        win.title(f"Full report {self.start_n} .. {self.end_n}  (g = {self.used_g})")
         win.geometry("820x620")
         txt = tk.Text(win, wrap="none", font=("Consolas", 10))
         ys = ttk.Scrollbar(win, orient="vertical", command=txt.yview)
@@ -381,7 +403,7 @@ class RangeTab(ttk.Frame):
     def save(self):
         path = filedialog.asksaveasfilename(
             title="Save report",
-            initialfile=f"report_{self.start_n}_{self.end_n}.txt",
+            initialfile=f"report_g{self.used_g}_{self.start_n}_{self.end_n}.txt",
             defaultextension=".txt",
             filetypes=[("Text report", "*.txt"), ("CSV (spreadsheet)", "*.csv")],
         )
@@ -402,7 +424,7 @@ class RangeTab(ttk.Frame):
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("2 as a Primitive Root — Order Palindrome Checker")
+        self.title("Primitive Root — Order Palindrome Checker")
         self.geometry("960x720")
         self.minsize(820, 600)
         style = ttk.Style(self)
@@ -415,16 +437,51 @@ class App(tk.Tk):
 
         head = ttk.Frame(self, padding=(14, 12, 14, 0))
         head.pack(fill="x")
-        ttk.Label(head, text="Is 2 a primitive root mod p?", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(head, text="Is g a primitive root mod p?", style="Title.TLabel").pack(anchor="w")
         ttk.Label(head, text=FORMULA, style="Sub.TLabel").pack(anchor="w")
+
+        gbar = ttk.Frame(head)
+        gbar.pack(anchor="w", pady=(8, 0))
+        ttk.Label(gbar, text="Primitive root to test, g:").pack(side="left")
+        self.var_g = tk.StringVar(value=str(DEFAULT_G))
+        self.entry_g = ttk.Entry(gbar, textvariable=self.var_g, width=8, font=("Consolas", 12))
+        self.entry_g.pack(side="left", padx=6)
+        self.entry_g.bind("<Return>", lambda e: self._g_changed(run=True))
+        self.entry_g.bind("<FocusOut>", lambda e: self._g_changed())
+        ttk.Label(gbar, text="(used by both tabs; press Enter to apply)", style="Sub.TLabel").pack(side="left")
+        self._last_g = DEFAULT_G
 
         nb = ttk.Notebook(self)
         nb.pack(fill="both", expand=True, padx=10, pady=10)
-        self.single = SingleTab(nb)
-        self.range = RangeTab(nb)
+        self.single = SingleTab(nb, self.get_g)
+        self.range = RangeTab(nb, self.get_g)
         nb.add(self.single, text="  Single number  ")
         nb.add(self.range, text="  Range  ")
         self.single.entry.focus_set()
+
+    def get_g(self, quiet=False):
+        """Current g as int (>= 2), or None after showing an error."""
+        raw = self.var_g.get().strip()
+        try:
+            g = int(raw)
+        except ValueError:
+            g = None
+        if g is None or g < 2:
+            if not quiet:
+                messagebox.showerror("Invalid g", f"g must be a whole number ≥ 2 (got “{raw}”).")
+            return None
+        return g
+
+    def _g_changed(self, run=False):
+        g = self.get_g(quiet=not run)
+        if g is None:
+            return
+        if g != self._last_g:
+            self._last_g = g
+            self.single.refresh_g(g)
+            run = True
+        if run and self.single.var_p.get().strip():
+            self.single.run()
 
 
 if __name__ == "__main__":
