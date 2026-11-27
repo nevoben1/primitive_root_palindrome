@@ -1,5 +1,7 @@
 """Build human-readable and CSV reports from Analysis results."""
 
+from __future__ import annotations  # allow list[...] hints on Python 3.7+
+
 import csv
 from datetime import datetime
 

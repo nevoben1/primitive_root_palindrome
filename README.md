@@ -12,7 +12,7 @@ with a single `2` in the middle.
 
 ## Requirements
 
-Python 3.10+ (Tkinter is included with the standard Windows/macOS installers). No
+Python 3.7+ (Tkinter is included with the standard Windows/macOS installers). No
 third-party packages.
 
 ## Run

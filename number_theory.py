@@ -6,8 +6,10 @@ Key formula used (order of a power of a generator):
     So for g = 2 we get the order of 2^k (mod p) without brute force.
 """
 
+from __future__ import annotations  # allow list[int] / int | None on Python 3.7+
+
 from dataclasses import dataclass, field
-from math import gcd, isqrt
+from math import gcd
 
 
 def is_prime(n: int) -> bool:
@@ -15,9 +17,11 @@ def is_prime(n: int) -> bool:
         return False
     if n % 2 == 0:
         return n == 2
-    for d in range(3, isqrt(n) + 1, 2):
+    d = 3
+    while d * d <= n:
         if n % d == 0:
             return False
+        d += 2
     return True
 
 
